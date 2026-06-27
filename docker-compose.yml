@@ -1,21 +1,131 @@
 # Stretch Thu — 5-service coordinator stack (graded deliverable).
 #
-# The 5 microservices are: coordinator, classifier_svc, nlp_svc,
-# kg_svc, rag_svc. Healthcheck on every service; coordinator
-# depends_on the classifier and the three backends with
-# `condition: service_healthy` (bare depends_on lists wait only
-# for container start, not ready).
+# Services:
+# - coordinator: orchestration layer, exposes POST /answer
+# - classifier_svc: route selector, exposes POST /classify
+# - nlp_svc: NLP endpoint, exposes POST /extract
+# - kg_svc: Knowledge Graph endpoint, exposes POST /kg/query
+# - rag_svc: RAG endpoint, exposes POST /rag/answer
 #
-# Optional persistence tier: if your kg_svc and rag_svc wire to
-# real Neo4j and Weaviate backends, add them here too — the
-# resulting topology is 7 services. The graded deliverable is the
-# 5-service stack; the persistence tier is optional and reused
-# from the Integration when needed.
-#
-# TODO (learner): author this file.
-# - services: coordinator, classifier_svc, nlp_svc, kg_svc, rag_svc.
-# - Each service has /healthz and a healthcheck.
-# - coordinator depends on all four downstream services with
-#   condition: service_healthy.
+# The coordinator waits for all downstream services to become healthy
+# before starting. This avoids startup races where a container is running
+# but its FastAPI app is not ready yet.
 
-services: {}
+services:
+  classifier_svc:
+    build:
+      context: .
+      dockerfile: services/classifier_svc/Dockerfile
+    container_name: m10_s210_classifier_svc
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8001/healthz', timeout=3)\""
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - coordinator_net
+
+  nlp_svc:
+    build:
+      context: .
+      dockerfile: services/nlp_svc/Dockerfile
+    container_name: m10_s210_nlp_svc
+    ports:
+      - "8002:8002"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8002/healthz', timeout=3)\""
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - coordinator_net
+
+  kg_svc:
+    build:
+      context: .
+      dockerfile: services/kg_svc/Dockerfile
+    container_name: m10_s210_kg_svc
+    ports:
+      - "8003:8003"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8003/healthz', timeout=3)\""
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - coordinator_net
+
+  rag_svc:
+    build:
+      context: .
+      dockerfile: services/rag_svc/Dockerfile
+    container_name: m10_s210_rag_svc
+    ports:
+      - "8004:8004"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8004/healthz', timeout=3)\""
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - coordinator_net
+
+  coordinator:
+    build:
+      context: .
+      dockerfile: coordinator/Dockerfile
+    container_name: m10_s210_coordinator
+    ports:
+      - "8000:8000"
+    environment:
+      CLASSIFIER_URL: http://classifier_svc:8001/classify
+      NLP_SVC_URL: http://nlp_svc:8002/extract
+      KG_SVC_URL: http://kg_svc:8003/kg/query
+      RAG_SVC_URL: http://rag_svc:8004/rag/answer
+    depends_on:
+      classifier_svc:
+        condition: service_healthy
+      nlp_svc:
+        condition: service_healthy
+      kg_svc:
+        condition: service_healthy
+      rag_svc:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)\""
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - coordinator_net
+
+networks:
+  coordinator_net:
+    name: m10_s210_coordinator_net
